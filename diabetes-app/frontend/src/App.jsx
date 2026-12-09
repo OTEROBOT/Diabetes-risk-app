@@ -569,19 +569,19 @@ function Login({ setUser }) {
           setOk(r.message)
         }
       }
-      // กรณีเข้าสู่ระบบ (Process 2.1 / ตารางที่ 3.8)
+      // กรณีเข้าสู่ระบบ (Process 2.1 / ตารางที่ 3.8) — พาไปยังหน้าหลักเสมอสำหรับทุกสิทธิ์ผู้ใช้
       else if (tab === 'login') {
         const r = await api('/login', 'POST', f)
         setUser(r.user)
-        nav(r.user.role === 'admin' ? '/admin' : '/')
+        nav('/')
       } 
       // กรณีสมัครสมาชิก (Process 1.0 / ตารางที่ 3.6)
-      // *ระบบได้รับการปรับปรุงให้เข้าใช้งานได้ทันทีหลังสมัครเสร็จ ไม่ต้องกรอกล็อกอินซ้ำ*
+      // *เข้าสู่ระบบอัตโนมัติหลังสมัครเสร็จ และพาไปยังหน้าหลักเป็นหน้าแรกเสมอ*
       else {
         const r = await api('/register', 'POST', f)
         if (r.user) {
           setUser(r.user)
-          nav(r.user.role === 'admin' ? '/admin' : '/predict')
+          nav('/')
         } else {
           setOk(r.message)
           setTab('login')
