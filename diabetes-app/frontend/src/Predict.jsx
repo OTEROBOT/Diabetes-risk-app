@@ -23,8 +23,10 @@
 // ==============================================================================
 
 import React, { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api, pct } from './api.js'  // ฟังก์ชันเรียก API และฟังก์ชันแปลงตัวเลขเป็นเปอร์เซ็นต์
 import { Msg } from './App.jsx'      // คอมโพเนนต์แสดงข้อความสถานะความสำเร็จหรือข้อผิดพลาด
+import { useConfirm } from './ConfirmModal.jsx' // หน้าต่างยืนยันที่ตกแต่งเข้ากับธีมเว็บ
 
 // ------------------------------------------------------------------------------
 // ค่าคงที่และตารางแปลงรหัสข้อมูลตามมาตรฐานชุดข้อมูล BRFSS 2015 (บทที่ 3 ตารางที่ 3.4)
@@ -433,19 +435,28 @@ const smartMatch = (targetText, query) => {
 // กระบวนการ: 5.0 (แสดงประวัติการทำนาย / รูปที่ 3.24)
 // ==============================================================================
 export function History() {
+  const confirmAction = useConfirm()
+  const [sp] = useSearchParams()
+  const showAll = sp.get('all') === '1'
   const [list, setList] = useState(null)          // รายการประวัติทั้งหมด
   const [s, setS] = useState('')                  // ข้อความคำค้นหา
   const [detail, setDetail] = useState(null)      // รายการที่เลือกเพื่อดู 11 ตัวแปรอย่างละเอียด
   const [e, setE] = useState('')                  // ข้อความแจ้งเตือน Error
   const [ok, setOk] = useState('')                // ข้อความแจ้งเตือน Success
 
-  // โหลดรายการประวัติการประเมินจาก API /api/predictions
-  const load = () => api('/predictions').then(setList).catch(err => setE(err.message))
-  useEffect(() => { load() }, [])
+  // โหลดรายการประวัติการประเมินจาก API /api/predictions (รองรับ ?all=1 สำหรับผู้ดูแลระบบ)
+  const load = () => api('/predictions' + (showAll ? '?all=1' : '')).then(setList).catch(err => setE(err.message))
+  useEffect(() => { load() }, [showAll])
 
   // ลบประวัติรายการเดียว
   const del = async (id) => {
-    if (!confirm('ยืนยันการลบประวัติการประเมินนี้?')) return
+    const yes = await confirmAction({
+      title: 'ยืนยันการลบประวัติการประเมิน',
+      message: `คุณต้องการลบประวัติการประเมินรหัส #${String(id).padStart(5, '0')} ใช่หรือไม่?`,
+      confirmText: 'ยืนยันการลบ',
+      variant: 'danger'
+    })
+    if (!yes) return
     try {
       await api('/predictions/' + id, 'DELETE')
       setOk('ลบประวัติการประเมินสำเร็จ')
@@ -457,7 +468,13 @@ export function History() {
 
   // ล้างประวัติการประเมินทั้งหมดของผู้ใช้งาน
   const clearAll = async () => {
-    if (!confirm('ยืนยันการล้างประวัติการประเมินทั้งหมดของท่าน?')) return
+    const yes = await confirmAction({
+      title: 'ยืนยันการล้างประวัติทั้งหมด',
+      message: 'คุณต้องการล้างประวัติการประเมินความเสี่ยงทั้งหมดของท่านใช่หรือไม่? ข้อมูลที่ลบจะไม่สามารถกู้คืนได้',
+      confirmText: 'ล้างประวัติทั้งหมด',
+      variant: 'danger'
+    })
+    if (!yes) return
     try {
       await api('/predictions/clear-all', 'DELETE')
       setOk('ล้างประวัติทั้งหมดสำเร็จ')
@@ -602,11 +619,13 @@ export function History() {
       {!filtered.length ? (
         <div className="err">{s ? 'ไม่พบประวัติการทำนายที่ตรงกับคำค้นหา' : 'ไม่พบประวัติการทำนาย'}</div>
       ) : (
+        <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>รหัส</th>
               <th>วันที่ทำนาย</th>
+              {showAll && <th>ผู้ใช้งาน</th>}
               <th>ผลความเสี่ยง</th>
               <th>ค่าความน่าจะเป็น (Probability Score)</th>
               <th style={{ textAlign: 'center' }}>จัดการข้อมูล</th>
@@ -617,6 +636,12 @@ export function History() {
               <tr key={x.id}>
                 <td>#{String(x.id).padStart(5, '0')}</td>
                 <td>{x.createdate}</td>
+                {showAll && (
+                  <td>
+                    <span style={{ fontWeight: 600 }}>{x.fullname || '-'}</span>{' '}
+                    <span className="muted">(@{x.username || '-'})</span>
+                  </td>
+                )}
                 <td>
                   <span className={'badge ' + (x.result === 'ปกติ' ? 'normal' : 'risk')}>{x.result}</span>
                 </td>
@@ -635,6 +660,7 @@ export function History() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   )

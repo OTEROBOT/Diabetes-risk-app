@@ -26,8 +26,34 @@
 // ==============================================================================
 
 import React, { useEffect, useState, useCallback } from 'react'
+import { Link } from 'react-router-dom'
+import {
+  Chart as ChartJS,
+  ArcElement,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Filler,
+  Tooltip,
+  Legend
+} from 'chart.js'
+import { Doughnut, Line } from 'react-chartjs-2'
 import { api, pct } from './api.js'
-import { Msg } from './App.jsx'
+import { Msg, ARTICLE_CATEGORIES } from './App.jsx'
+import { useConfirm } from './ConfirmModal.jsx'
+
+// ลงทะเบียนโมดูลของ Chart.js สำหรับสร้างกราฟโดนัทและกราฟเส้น
+ChartJS.register(
+  ArcElement,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Filler,
+  Tooltip,
+  Legend
+)
 
 // 11 ตัวแปรคุณลักษณะสุขภาพมาตรฐานตามที่กำหนดในขอบเขต 1.3.2.3 และบทที่ 3 ตารางที่ 3.4
 const DEFAULT11 = [
@@ -37,39 +63,333 @@ const DEFAULT11 = [
 ]
 
 // ==============================================================================
-// ส่วนที่ 1: แผงควบคุมสถิติและภาพรวมระบบ (Dashboard Component)
-// ขอบเขต: 1.3.1.5 (แสดงสถิติจำนวนสมาชิก, ชุดข้อมูล, ระเบียนข้อมูลรวม, แบบจำลอง, ประวัติการประเมิน)
+// ส่วนที่ 1: แผงควบคุมสถิติและภาพรวมระบบ (Modern Admin Dashboard Component)
+// ขอบเขต: 1.3.1.5 (แสดงสถิติสมาชิก, ชุดข้อมูล, ระเบียนข้อมูล, แบบจำลอง, การประเมิน, ความแม่นยำ)
 // กระบวนการ: 7.0 (ระบบแสดงผลสถิติและภาพรวม / ตารางที่ 3.28 - 3.30 / รูปที่ 3.28)
 // ==============================================================================
 export function Dashboard() {
   const [d, setD] = useState(null)
+  const [err, setErr] = useState('')
 
-  // ดึงข้อมูลสถิติรวมของระบบจาก API /api/dashboard
-  useEffect(() => { 
-    api('/dashboard').then(setD) 
+  // ดึงข้อมูลสถิติรวม กราฟ และรายการล่าสุดจาก API /api/dashboard
+  useEffect(() => {
+    api('/dashboard').then(setD).catch(x => setErr(x.message))
   }, [])
 
+  if (err) return <div className="page"><Msg e={err} /></div>
   if (!d) return <div className="page">กำลังโหลดสถิติภาพรวม...</div>
 
-  // โครงสร้างการ์ดแสดงผลตัวชี้วัด 5 หมวดหมู่ตามการออกแบบในบทที่ 3
-  const c = [
-    ['จำนวนสมาชิกในระบบ', d.members],
-    ['จำนวนชุดข้อมูล (ไฟล์ CSV)', d.datasets],
-    ['จำนวนระเบียนข้อมูลรวมทั้งหมด', d.records.toLocaleString()],
-    ['จำนวนแบบจำลองที่สร้างขึ้น', d.models],
-    ['จำนวนครั้งที่ประเมินความเสี่ยง', d.predictions]
+  const normalCnt = d.risk_summary?.normal ?? 0
+  const riskCnt = d.risk_summary?.risk ?? 0
+  const totalPred = normalCnt + riskCnt
+  const normalPct = totalPred ? ((normalCnt / totalPred) * 100).toFixed(1) : '0.0'
+  const riskPct = totalPred ? ((riskCnt / totalPred) * 100).toFixed(1) : '0.0'
+
+  // การ์ดสรุปสถิติ KPI จำนวน 6 ใบ จัดเรียงเป็น 3x2 สมดุล พร้อมไอคอน ลิงก์ด่วน และโทนสีแยกตามหมวด
+  const kpis = [
+    {
+      tone: 'blue',
+      title: 'จำนวนสมาชิกในระบบ',
+      value: d.members.toLocaleString(),
+      sub: 'บัญชีผู้ใช้งานทั้งหมดในฐานข้อมูล',
+      to: '/admin/users',
+      linkText: 'จัดการผู้ใช้ →',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      )
+    },
+    {
+      tone: 'teal',
+      title: 'จำนวนชุดข้อมูล (ไฟล์ CSV)',
+      value: d.datasets.toLocaleString(),
+      sub: 'ชุดข้อมูลพร้อมใช้สำหรับฝึกสอนโมเดล',
+      to: '/admin/datasets',
+      linkText: 'จัดการไฟล์ →',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="8" y1="13" x2="16" y2="13" />
+          <line x1="8" y1="17" x2="16" y2="17" />
+        </svg>
+      )
+    },
+    {
+      tone: 'purple',
+      title: 'จำนวนระเบียนข้อมูลรวมทั้งหมด',
+      value: d.records.toLocaleString(),
+      sub: 'จำนวนแถวข้อมูลสุขภาพทั้งหมดในระบบ',
+      to: '/admin/datasets',
+      linkText: 'ดูชุดข้อมูล →',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <ellipse cx="12" cy="5" rx="9" ry="3" />
+          <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
+          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+        </svg>
+      )
+    },
+    {
+      tone: 'amber',
+      title: 'จำนวนแบบจำลองที่สร้างขึ้น',
+      value: d.models.toLocaleString(),
+      sub: 'แบบจำลอง Logistic Regression ทั้งหมด',
+      to: '/admin/models',
+      linkText: 'จัดการโมเดล →',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+          <rect x="9" y="9" width="6" height="6" />
+          <line x1="9" y1="1" x2="9" y2="4" />
+          <line x1="15" y1="1" x2="15" y2="4" />
+          <line x1="9" y1="20" x2="9" y2="23" />
+          <line x1="15" y1="20" x2="15" y2="23" />
+          <line x1="20" y1="9" x2="23" y2="9" />
+          <line x1="20" y1="14" x2="23" y2="14" />
+          <line x1="1" y1="9" x2="4" y2="9" />
+          <line x1="1" y1="14" x2="4" y2="14" />
+        </svg>
+      )
+    },
+    {
+      tone: 'coral',
+      title: 'จำนวนครั้งที่ประเมินความเสี่ยง',
+      value: d.predictions.toLocaleString(),
+      sub: `ปกติ ${normalCnt} ครั้ง • มีความเสี่ยง ${riskCnt} ครั้ง`,
+      to: '/history?all=1',
+      linkText: 'ดูประวัติทั้งหมด →',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+        </svg>
+      )
+    },
+    {
+      tone: 'emerald',
+      title: 'ความแม่นยำโมเดลปัจจุบัน',
+      value: d.active_model ? pct(d.active_model.accuracy) : '-',
+      sub: d.active_model
+        ? `โมเดลที่เปิดใช้งาน: ${d.active_model.name} (AUC ${pct(d.active_model.auc)})`
+        : 'ยังไม่มีโมเดลที่เปิดใช้งาน',
+      to: '/admin/models',
+      linkText: 'ทดสอบ / เปลี่ยน →',
+      icon: (
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      )
+    }
   ]
+
+  // ข้อมูลกราฟที่ 1 (ซ้าย): Doughnut Chart แสดงสัดส่วน "ปกติ" เทียบกับ "มีความเสี่ยง"
+  const doughnutData = {
+    labels: ['ปกติ (No Diabetes)', 'มีความเสี่ยง (Prediabetes / Diabetes)'],
+    datasets: [
+      {
+        data: [normalCnt, riskCnt],
+        backgroundColor: ['#10b981', '#ef4444'],
+        hoverBackgroundColor: ['#059669', '#dc2626'],
+        borderColor: '#ffffff',
+        borderWidth: 3,
+        cutout: '66%'
+      }
+    ]
+  }
+  const doughnutOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: {
+        position: 'bottom',
+        labels: { padding: 16, font: { family: 'Sarabun, sans-serif', size: 13 } }
+      },
+      tooltip: {
+        callbacks: {
+          label: ctx => {
+            const val = ctx.parsed || 0
+            const p = totalPred ? ((val / totalPred) * 100).toFixed(1) : '0.0'
+            return ` ${ctx.label}: ${val} ครั้ง (${p}%)`
+          }
+        }
+      }
+    }
+  }
+
+  // ข้อมูลกราฟที่ 2 (ขวา): Line Chart แสดงสถิติจำนวนครั้งการประเมินย้อนหลังรายวัน
+  const trend = d.daily_trend || []
+  const lineData = {
+    labels: trend.map(x => x.date),
+    datasets: [
+      {
+        label: 'ประเมินทั้งหมด (ครั้ง)',
+        data: trend.map(x => x.total),
+        borderColor: '#2563eb',
+        backgroundColor: 'rgba(37, 99, 235, 0.12)',
+        fill: true,
+        tension: 0.35,
+        pointRadius: 4,
+        pointHoverRadius: 6,
+        pointBackgroundColor: '#2563eb'
+      },
+      {
+        label: 'พบความเสี่ยง (ครั้ง)',
+        data: trend.map(x => x.risk),
+        borderColor: '#ef4444',
+        backgroundColor: 'rgba(239, 68, 68, 0.08)',
+        borderDash: [5, 4],
+        fill: false,
+        tension: 0.35,
+        pointRadius: 4,
+        pointHoverRadius: 6,
+        pointBackgroundColor: '#ef4444'
+      }
+    ]
+  }
+  const lineOptions = {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: {
+        position: 'top',
+        align: 'end',
+        labels: { boxWidth: 12, font: { family: 'Sarabun, sans-serif', size: 13 } }
+      }
+    },
+    scales: {
+      y: {
+        beginAtZero: true,
+        ticks: { stepSize: 1, precision: 0, font: { family: 'Sarabun, sans-serif' } },
+        grid: { color: '#f1f5f9' }
+      },
+      x: {
+        ticks: { font: { family: 'Sarabun, sans-serif', size: 12 } },
+        grid: { display: false }
+      }
+    }
+  }
+
+  const recent = d.recent_predictions || []
 
   return (
     <div className="page">
-      <h3>Dashboard สรุปภาพรวมของระบบ</h3>
-      <div className="grid">
-        {c.map(([a, b]) => (
-          <div className="card" key={a}>
-            <h4>{a}</h4>
-            <div className="big">{b}</div>
+      {/* ส่วนหัวหน้า Dashboard */}
+      <div className="admin-dash-head">
+        <div>
+          <h3>Dashboard สรุปภาพรวมของระบบ</h3>
+          <div className="admin-dash-sub">ติดตามสถิติผู้ใช้งาน ชุดข้อมูล ประสิทธิภาพแบบจำลอง และผลการประเมินความเสี่ยงแบบเรียลไทม์</div>
+        </div>
+        <Link to="/admin/train" style={{ textDecoration: 'none' }}>
+          <button className="btn sm">+ ฝึกสอนโมเดลใหม่</button>
+        </Link>
+      </div>
+
+      {/* 1. การ์ดสรุปสถิติ KPI Cards (6 การ์ด สมดุล 3x2) */}
+      <div className="kpi-grid">
+        {kpis.map(k => (
+          <div className={`kpi-card kpi-${k.tone}`} key={k.title}>
+            <div className="kpi-top">
+              <div className="kpi-icon">{k.icon}</div>
+              <Link className="kpi-link" to={k.to}>{k.linkText}</Link>
+            </div>
+            <div>
+              <div className="kpi-title">{k.title}</div>
+              <div className="kpi-num">{k.value}</div>
+              <div className="kpi-sub">{k.sub}</div>
+            </div>
           </div>
         ))}
+      </div>
+
+      {/* 2. ส่วนแสดงกราฟวิเคราะห์ข้อมูล (Data Visualization) */}
+      <div className="charts-grid">
+        <div className="chart-card">
+          <h4>สัดส่วนผลการประเมินความเสี่ยง</h4>
+          <div className="chart-sub">เปรียบเทียบสัดส่วนผู้ประเมินที่มีผล "ปกติ" กับ "มีความเสี่ยง"</div>
+          {totalPred === 0 ? (
+            <div className="chart-box" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}>
+              ยังไม่มีข้อมูลผลการประเมินในระบบ
+            </div>
+          ) : (
+            <>
+              <div className="chart-box">
+                <Doughnut data={doughnutData} options={doughnutOptions} />
+              </div>
+              <div className="chart-stats-pills">
+                <span className="chart-pill normal">ปกติ: {normalCnt} ({normalPct}%)</span>
+                <span className="chart-pill risk">มีความเสี่ยง: {riskCnt} ({riskPct}%)</span>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="chart-card">
+          <h4>สถิติการประเมินความเสี่ยงย้อนหลัง (รายวัน)</h4>
+          <div className="chart-sub">จำนวนครั้งที่ผู้ใช้งานเข้ามาประเมินความเสี่ยงและจำนวนที่พบความเสี่ยง</div>
+          <div className="chart-box" style={{ height: 280 }}>
+            <Line data={lineData} options={lineOptions} />
+          </div>
+        </div>
+      </div>
+
+      {/* 3. ส่วนรายการกิจกรรมล่าสุด (Recent Activity Table) */}
+      <div className="activity-card">
+        <div className="bar" style={{ marginBottom: 14 }}>
+          <div>
+            <h4 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>📋 รายการประเมินความเสี่ยงล่าสุด (5 รายการล่าสุด)</h4>
+            <span className="muted" style={{ fontSize: 13 }}>อัปเดตประวัติการประเมินจากผู้ใช้งานทั้งหมดในระบบ</span>
+          </div>
+          <Link to="/history?all=1" style={{ textDecoration: 'none' }}>
+            <button className="btn sm sec2">ดูประวัติทั้งหมด →</button>
+          </Link>
+        </div>
+
+        {!recent.length ? (
+          <div className="err">ยังไม่มีประวัติการประเมินความเสี่ยงในระบบ</div>
+        ) : (
+          <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>รหัสประเมิน</th>
+                <th>วันที่ / เวลา</th>
+                <th>ผู้ใช้งาน</th>
+                <th>โมเดลที่ใช้</th>
+                <th>ค่าความน่าจะเป็น (P)</th>
+                <th>สถานะความเสี่ยง</th>
+              </tr>
+            </thead>
+            <tbody>
+              {recent.map(r => (
+                <tr key={r.id}>
+                  <td><b>#{String(r.id).padStart(5, '0')}</b></td>
+                  <td>{r.createdate}</td>
+                  <td>
+                    <span style={{ fontWeight: 600, color: '#0f172a' }}>{r.fullname}</span>{' '}
+                    <span className="muted">(@{r.username})</span>
+                  </td>
+                  <td>{r.model_name}</td>
+                  <td>
+                    <b>{Number(r.probability).toFixed(4)}</b>{' '}
+                    <span className="muted">({pct(r.probability)})</span>
+                  </td>
+                  <td>
+                    <span className={'badge ' + (r.result === 'ปกติ' ? 'normal' : 'risk')}>
+                      {r.result}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
+        )}
       </div>
     </div>
   )
@@ -81,6 +401,7 @@ export function Dashboard() {
 // กระบวนการ: 3.1 (จัดการข้อมูลผู้ใช้งาน / ตารางที่ 3.10 - 3.14 / รูปที่ 3.18)
 // ==============================================================================
 export function Users({ me }) {
+  const confirmAction = useConfirm()
   // ฟอร์มข้อมูลผู้ใช้งานเริ่มต้น
   const blankUser = { 
     username: '', fullname: '', email: '', birthdate: '', 
@@ -105,6 +426,16 @@ export function Users({ me }) {
 
   // [กระบวนการ 3.1] บันทึกการเพิ่มหรือแก้ไขข้อมูลผู้ใช้งาน
   const save = async () => {
+    const yes = await confirmAction({
+      title: ed.id ? 'ยืนยันการแก้ไขข้อมูลผู้ใช้งาน' : 'ยืนยันการเพิ่มผู้ใช้งานใหม่',
+      message: ed.id
+        ? `ต้องการบันทึกการแก้ไขข้อมูลของผู้ใช้ "${ed.username}" ใช่หรือไม่?`
+        : `ต้องการเพิ่มผู้ใช้งาน "${ed.username || '-'}" เข้าสู่ระบบใช่หรือไม่?`,
+      confirmText: 'บันทึกข้อมูล',
+      variant: 'primary'
+    })
+    if (!yes) return
+
     try {
       if (ed.id) {
         // อัปเดตข้อมูลผู้ใช้งานเดิม (ตารางที่ 3.12 / รูปที่ 3.18)
@@ -121,7 +452,13 @@ export function Users({ me }) {
 
   // [กระบวนการ 3.1] ลบข้อมูลผู้ใช้งานออกจากระบบ (ตารางที่ 3.13 / รูปที่ 3.18)
   const del = async u => { 
-    if (!confirm(`ยืนยันการลบผู้ใช้ "${u.username}" ออกจากระบบ?`)) return
+    const yes = await confirmAction({
+      title: 'ยืนยันการลบผู้ใช้งาน',
+      message: `คุณต้องการลบผู้ใช้ "${u.username}" (${u.fullname}) ออกจากระบบใช่หรือไม่? ประวัติการประเมินของผู้ใช้นี้จะถูกลบทั้งหมด`,
+      confirmText: 'ยืนยันการลบ',
+      variant: 'danger'
+    })
+    if (!yes) return
     try { 
       await api('/users/' + u.id, 'DELETE')
       setOk('ลบข้อมูลผู้ใช้งานสำเร็จ')
@@ -206,6 +543,7 @@ export function Users({ me }) {
       {!list.length ? (
         <div className="err">ไม่พบข้อมูลผู้ใช้งาน</div>
       ) : (
+        <div className="table-wrap">
         <table>
           <thead>
             <tr>
@@ -241,6 +579,7 @@ export function Users({ me }) {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </div>
   )
@@ -252,18 +591,31 @@ export function Users({ me }) {
 // กระบวนการ: 3.2 (จัดการข้อมูลความรู้ / ตารางที่ 3.15 - 3.18 / รูปที่ 3.19)
 // ==============================================================================
 export function ArticleAdmin() {
+  const confirmAction = useConfirm()
   const blank = { title: '', category: '', imagepath: '', content: '' }
   const [list, setList] = useState([])     // รายการบทความ
   const [f, setF] = useState(null)         // State สำหรับฟอร์มบทความ
+  const [customCat, setCustomCat] = useState(false) // สถานะกรอกหมวดหมู่กำหนดเอง
   const [e, setE] = useState('')
   const [ok, setOk] = useState('')
 
   const load = () => api('/articles').then(setList)
   useEffect(() => { load() }, [])
 
+  // รวมหมวดหมู่มาตรฐานและหมวดหมู่ที่มีอยู่แล้วในระบบสำหรับแสดงใน Drop-down
+  const categories = Array.from(
+    new Set([...ARTICLE_CATEGORIES, ...list.map(a => a.category).filter(Boolean)])
+  )
+
   // บันทึกการเพิ่มหรือแก้ไขบทความความรู้ (Process 3.2 / ตารางที่ 3.16, 3.17)
   const save = async () => {
-    if (!confirm('ยืนยันการบันทึกข้อมูลบทความความรู้?')) return
+    const yes = await confirmAction({
+      title: f.article_id ? 'ยืนยันการแก้ไขบทความความรู้' : 'ยืนยันการเพิ่มบทความความรู้',
+      message: `ต้องการบันทึกบทความ "${f.title || '(ยังไม่ได้ระบุหัวข้อ)'}" ใช่หรือไม่?`,
+      confirmText: 'บันทึกข้อมูล',
+      variant: 'primary'
+    })
+    if (!yes) return
     try {
       if (f.article_id) {
         await api('/articles/' + f.article_id, 'PUT', f)
@@ -272,19 +624,40 @@ export function ArticleAdmin() {
         await api('/articles', 'POST', f)
         setOk('เพิ่มบทความความรู้สำเร็จ')
       }
-      setE(''); setF(null); load()
+      setE(''); setF(null); setCustomCat(false); load()
     } catch (x) { setE(x.message) }
   }
 
   // ลบบทความความรู้ (Process 3.2 / ตารางที่ 3.18)
   const del = async a => { 
-    if (!confirm(`ยืนยันการลบบทความ "${a.title}"?`)) return
-    await api('/articles/' + a.article_id, 'DELETE')
-    setOk('ลบข้อมูลบทความสำเร็จ')
-    load() 
+    const yes = await confirmAction({
+      title: 'ยืนยันการลบบทความความรู้',
+      message: `คุณต้องการลบบทความ "${a.title}" ออกจากระบบใช่หรือไม่?`,
+      confirmText: 'ยืนยันการลบ',
+      variant: 'danger'
+    })
+    if (!yes) return
+    try {
+      await api('/articles/' + a.article_id, 'DELETE')
+      setOk('ลบข้อมูลบทความสำเร็จ')
+      setE('')
+      load() 
+    } catch (x) { setE(x.message) }
   }
 
   const S = k => x => setF({ ...f, [k]: x.target.value })
+
+  // เปลี่ยนค่าหมวดหมู่จาก Drop-down
+  const onCategorySelect = x => {
+    const val = x.target.value
+    if (val === '__custom__') {
+      setCustomCat(true)
+      setF({ ...f, category: '' })
+    } else {
+      setCustomCat(false)
+      setF({ ...f, category: val })
+    }
+  }
 
   // อัปโหลดรูปภาพประกอบบทความ
   const upImg = async x => {
@@ -303,7 +676,7 @@ export function ArticleAdmin() {
     <div className="page">
       <div className="bar">
         <b>จัดการข้อมูลความรู้โรคเบาหวาน</b>
-        <button className="btn" onClick={() => { setF(blank); setOk('') }}>+ เพิ่มข้อมูลความรู้</button>
+        <button className="btn" onClick={() => { setF(blank); setCustomCat(false); setOk(''); setE('') }}>+ เพิ่มข้อมูลความรู้</button>
       </div>
       <Msg e={e} ok={ok} />
 
@@ -314,7 +687,22 @@ export function ArticleAdmin() {
           <div className="row">
             <div>
               <label>หมวดหมู่ (Category)</label>
-              <input value={f.category || ''} onChange={S('category')} />
+              <select value={customCat ? '__custom__' : (f.category || '')} onChange={onCategorySelect}>
+                <option value="">-- เลือกหมวดหมู่ --</option>
+                {categories.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+                <option value="__custom__">+ ระบุหมวดหมู่อื่นๆ เอง...</option>
+              </select>
+              {customCat && (
+                <input
+                  style={{ marginTop: 6 }}
+                  placeholder="พิมพ์ชื่อหมวดหมู่ใหม่..."
+                  value={f.category || ''}
+                  onChange={S('category')}
+                  autoFocus
+                />
+              )}
             </div>
             <div>
               <label>รูปภาพประกอบ (Image URL หรืออัปโหลดไฟล์)</label>
@@ -331,11 +719,12 @@ export function ArticleAdmin() {
           <textarea rows="8" value={f.content || ''} onChange={S('content')} />
           <div className="row" style={{ marginTop: 12, maxWidth: 320 }}>
             <button className="btn" onClick={save}>บันทึกข้อมูล</button>
-            <button className="btn sec2" onClick={() => setF(null)}>ยกเลิก</button>
+            <button className="btn sec2" onClick={() => { setF(null); setCustomCat(false) }}>ยกเลิก</button>
           </div>
         </div>
       )}
 
+      <div className="table-wrap">
       <table>
         <thead>
           <tr>
@@ -354,13 +743,14 @@ export function ArticleAdmin() {
               <td>{a.category}</td>
               <td>{a.createdate}</td>
               <td style={{ whiteSpace: 'nowrap' }}>
-                <button className="btn sm" onClick={() => { setF(a); setOk('') }}>แก้ไข</button>{' '}
+                <button className="btn sm" onClick={() => { setF(a); setCustomCat(false); setOk(''); setE('') }}>แก้ไข</button>{' '}
                 <button className="btn sm red" onClick={() => del(a)}>ลบ</button>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }
@@ -371,6 +761,7 @@ export function ArticleAdmin() {
 // กระบวนการ: 4.0 (การจัดเตรียมชุดข้อมูลสำหรับสร้างแบบจำลอง)
 // ==============================================================================
 export function Datasets() {
+  const confirmAction = useConfirm()
   const [list, setList] = useState([])
   const [file, setFile] = useState(null)
   const [e, setE] = useState('')
@@ -397,10 +788,19 @@ export function Datasets() {
 
   // ลบไฟล์ชุดข้อมูล
   const del = async d => { 
-    if (confirm(`ยืนยันการลบชุดข้อมูล "${d.filename}"?`)) { 
+    const yes = await confirmAction({
+      title: 'ยืนยันการลบชุดข้อมูล',
+      message: `คุณต้องการลบไฟล์ชุดข้อมูล "${d.filename}" (${d.rows.toLocaleString()} ระเบียน) ออกจากระบบใช่หรือไม่?`,
+      confirmText: 'ยืนยันการลบ',
+      variant: 'danger'
+    })
+    if (!yes) return
+    try {
       await api('/datasets/' + d.id, 'DELETE')
+      setOk(`ลบชุดข้อมูล "${d.filename}" สำเร็จ`)
+      setE('')
       load() 
-    } 
+    } catch (x) { setE(x.message) }
   }
 
   return (
@@ -417,7 +817,8 @@ export function Datasets() {
         <Msg e={e} ok={ok} />
       </div>
 
-      <table style={{ marginTop: 16 }}>
+      <div className="table-wrap" style={{ marginTop: 16 }}>
+      <table>
         <thead>
           <tr>
             <th>ID</th>
@@ -439,6 +840,7 @@ export function Datasets() {
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   )
 }
@@ -582,6 +984,7 @@ export function TrainModel() {
 // กระบวนการ: 4.3 (ทดสอบประสิทธิภาพและเปิดใช้งานแบบจำลอง / ตารางที่ 3.22 / รูปที่ 3.22)
 // ==============================================================================
 export function TestModel() {
+  const confirmAction = useConfirm()
   const [ms, setMs] = useState([])     // รายการโมเดลทั้งหมด
   const [e, setE] = useState('')
   const [ok, setOk] = useState('')
@@ -595,6 +998,13 @@ export function TestModel() {
 
   // [ขอบเขต 1.3.4.4] [กระบวนการ 4.3] เปิดใช้งานโมเดลสำหรับการทำนายจริง (Active Model)
   const act = async m => { 
+    const yes = await confirmAction({
+      title: 'ยืนยันการเปิดใช้งานแบบจำลอง',
+      message: `ต้องการตั้งค่าแบบจำลอง "${m.name}" เป็นโมเดลหลักสำหรับการทำนายความเสี่ยงโรคเบาหวานใช่หรือไม่?`,
+      confirmText: 'เปิดใช้งานโมเดล',
+      variant: 'primary'
+    })
+    if (!yes) return
     try { 
       await api(`/models/${m.id}/activate`, 'POST')
       setOk(`เปิดใช้งานแบบจำลอง "${m.name}" สำหรับการทำนายจริงเรียบร้อยแล้ว`)
@@ -612,10 +1022,20 @@ export function TestModel() {
 
   // ลบแบบจำลองออกจากระบบ
   const del = async m => { 
-    if (confirm(`ยืนยันการลบแบบจำลอง "${m.name}" และประวัติการทำนายที่เกี่ยวข้อง?`)) { 
+    const yes = await confirmAction({
+      title: 'ยืนยันการลบแบบจำลอง',
+      message: `คุณต้องการลบแบบจำลอง "${m.name}" และประวัติการทำนายที่เกี่ยวข้องทั้งหมดใช่หรือไม่?`,
+      confirmText: 'ยืนยันการลบ',
+      variant: 'danger'
+    })
+    if (!yes) return
+    try {
       await api('/models/' + m.id, 'DELETE')
-      setT(null); load() 
-    } 
+      setT(null)
+      setOk(`ลบแบบจำลอง "${m.name}" สำเร็จ`)
+      setE('')
+      load() 
+    } catch (x) { setE(x.message) }
   }
 
   const M = ([a, v]) => (
@@ -657,6 +1077,7 @@ export function TestModel() {
       {!ms.length ? (
         <div className="err">ยังไม่มีแบบจำลองในระบบ — กรุณาไปที่เมนู Train Model เพื่อฝึกสอนแบบจำลอง</div>
       ) : (
+        <div className="table-wrap">
         <table>
           <thead>
             <tr>
@@ -695,6 +1116,7 @@ export function TestModel() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
 
       {/* ส่วนแสดงผลการทดสอบเชิงลึก Confusion Matrix (TP, TN, FP, FN) */}

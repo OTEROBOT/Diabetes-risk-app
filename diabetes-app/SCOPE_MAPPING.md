@@ -25,7 +25,7 @@
 | **1.3.2.7** | ดูประวัติการประเมินความเสี่ยงย้อนหลังได้ พร้อมตรวจสอบข้อมูล 11 ตัวแปร และค้นหาอัจฉริยะ | กระบวนการที่ 5.0 (รูปที่ 3.24) | `backend/app.py`<br>• `GET /api/predictions`<br>• `DELETE /api/predictions/<id>`<br>• `DELETE /api/predictions/clear-all` | `frontend/src/Predict.jsx`<br>• `History()`<br>• `buildSearchIndex()`<br>• `smartMatch()`<br>• 11 Factors Inspector Modal |
 | **1.3.3.1** | ผู้ใช้งานทั่วไปสมัครสมาชิกและเข้าสู่ระบบเพื่อใช้งานระบบ | กระบวนการที่ 1.0, 2.1 | `backend/app.py`<br>• `POST /api/register`<br>• `POST /api/login` | `frontend/src/App.jsx`<br>• `Login()` |
 | **1.3.3.2** | ผู้ใช้งานทั่วไปศึกษาข้อมูลความรู้เกี่ยวกับโรคเบาหวานได้โดยไม่ต้องเข้าสู่ระบบ | กระบวนการที่ 6.1, 6.3 | `backend/app.py`<br>• `GET /api/articles` | `frontend/src/App.jsx`<br>• `Articles()`<br>• `ArticleView()` |
-| **1.3.3.3** | ผู้ใช้งานทั่วไปดูข้อมูลภาพรวมระบบและคู่มือการใช้งานระบบ (PDF 18 หน้า) | กระบวนการที่ 6.2 (ตารางที่ 3.26 / รูปที่ 3.26) | `backend/app.py`<br>• `GET /manual.pdf` ผ่าน `spa()` | `frontend/src/App.jsx`<br>• `Home()`<br>• `Guide()` (Embedded PDF 18 หน้า) |
+| **1.3.3.3** | ผู้ใช้งานทั่วไปดูข้อมูลภาพรวมระบบและคู่มือการใช้งานระบบ (PDF 13 หน้า สำหรับผู้เยี่ยมชมและสมาชิก) | กระบวนการที่ 6.2 (ตารางที่ 3.26 / รูปที่ 3.26) | `backend/app.py`<br>• `GET /manual.pdf` ผ่าน `spa()` | `frontend/src/App.jsx`<br>• `Home()`<br>• `Guide()` (Embedded PDF 13 หน้า) |
 | **1.3.4.1** | ระบบทำนายและแสดงผลการประเมิน 2 ระดับ: ปกติ (No Diabetes) / มีความเสี่ยง (Prediabetes / Diabetes) | บทที่ 2 สมการซิกมอยด์และเกณฑ์การจำแนก | `backend/app.py`<br>• เกณฑ์ `risk = p >= 0.50`<br>• `res = "มีความเสี่ยง" if risk else "ปกติ"` | `frontend/src/Predict.jsx`<br>• Badge แสดงผล `ปกติ` (สีเขียว) / `มีความเสี่ยง` (สีแดง) |
 | **1.3.4.2** | ประมวลผลการทำนายด้วยแบบจำลอง Logistic Regression ที่ผ่านการฝึกด้วยชุดข้อมูล BRFSS 2015 (70,692 ระเบียน, 11 ตัวแปร) | บทที่ 3 ตารางที่ 3.4 และระเบียบวิธีวิจัย | `backend/seed.py`<br>• เตรียมชุดข้อมูล BRFSS 2015<br>`backend/app.py`<br>• `POST /api/models/train`<br>• `POST /api/predict` | `frontend/src/Admin.jsx`<br>• `Datasets()`<br>• `TrainModel()` |
 | **1.3.4.3** | บันทึกผลการประเมินความเสี่ยงลงฐานข้อมูล เพื่อนำไปใช้แสดงผลสถิติใน Dashboard | บทที่ 3 ฐานข้อมูลตาราง predictions | `backend/app.py`<br>• `INSERT INTO predictions ...`<br>• `GET /api/dashboard` | `frontend/src/Admin.jsx`<br>• `Dashboard()` (สถิติ predictions) |
@@ -55,7 +55,7 @@ Diabetes risk app/
         ├── package.json          <-- กำหนดค่าการติดตั้ง React, Vite, React Router
         ├── vite.config.js        <-- การตั้งค่า Vite และ Reverse Proxy สำหรับ API
         ├── public/
-        │   └── manual.pdf        <-- ไฟล์เอกสารคู่มือการใช้งานระบบฉบับสมบูรณ์ (PDF 18 หน้า ขอบเขต 1.3.3.3)
+        │   └── manual.pdf        <-- ไฟล์เอกสารคู่มือการใช้งานระบบฉบับสมบูรณ์ (PDF 13 หน้า สำหรับผู้เยี่ยมชมและสมาชิก ขอบเขต 1.3.3.3)
         └── src/
             ├── main.jsx          <-- จุดเริ่มต้นของ React SPA และการกำหนด BrowserRouter
             ├── styles.css        <-- สไตล์ชีตหลัก Responsive UI

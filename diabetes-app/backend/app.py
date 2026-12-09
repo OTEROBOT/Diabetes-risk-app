@@ -63,6 +63,7 @@ import pandas as pd                # ไลบรารีจัดการข�
 
 from flask import Flask, request, jsonify, session, g, send_from_directory # เฟรมเวิร์กสร้างเว็บเซิร์ฟเวอร์และ API
 from werkzeug.security import generate_password_hash, check_password_hash   # ฟังก์ชันแฮชรหัสผ่านความปลอดภัยสูง (Scrypt / PBKDF2)
+from werkzeug.middleware.proxy_fix import ProxyFix                          # รองรับ HTTPS Reverse Proxy บน Render / Cloud Hosting
 
 # นำเข้าโมดูล Scikit-Learn สำหรับสร้างและประเมินแบบจำลอง Logistic Regression (บทที่ 2 และบทที่ 3)
 from sklearn.linear_model import LogisticRegression                                 # อัลกอริทึมการถดถอยโลจิสติก (บทที่ 2 หัวข้อ 2.2.3)
@@ -102,7 +103,7 @@ def resolve_data_path(p):
     candidate = os.path.join(DATA, os.path.basename(p.replace("\\", "/")))
     return candidate if os.path.exists(candidate) else p
 
-APP_URL = os.environ.get("APP_URL", "http://localhost:5173").rstrip("/") # ที่อยู่ URL หน้าเว็บ (Frontend)
+APP_URL = (os.environ.get("APP_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "http://localhost:5173").rstrip("/") # ที่อยู่ URL หน้าเว็บ (รองรับ Render อัตโนมัติ)
 DIST = os.path.join(BASE, "..", "frontend", "dist")                     # ที่อยู่โฟลเดอร์ Build ของ Frontend
 TARGET = "Diabetes_binary"                                              # ตัวแปรเป้าหมาย (0 = ไม่เป็นเบาหวาน, 1 = เป็นเบาหวาน/กลุ่มเสี่ยง)
 
@@ -130,6 +131,7 @@ ALL21 = [
 
 # เริ่มต้นสร้างแอปพลิเคชัน Flask
 app = Flask(__name__, static_folder=None)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1) # จัดการโปรโตคอล HTTPS จาก Reverse Proxy ของ Render
 app.secret_key = os.environ.get("SECRET_KEY", "change-me-in-production") # กุญแจความลับสำหรับเข้ารหัส Session Cookie
 app.config.update(SESSION_COOKIE_SAMESITE="Lax", MAX_CONTENT_LENGTH=200*1024*1024) # รองรับการอัปโหลดไฟล์ขนาดใหญ่สุด 200MB
 
@@ -612,16 +614,65 @@ def user_del(i):
 def dashboard():
     """
     [ขอบเขต 1.3.1.5] [กระบวนการที่ 7.0 สรุปผลสถิติระบบทั้งหมด]
-    รายงานจำนวนสมาชิก, ไฟล์ชุดข้อมูล, ระเบียนข้อมูลรวม, แบบจำลอง และจำนวนครั้งที่ประเมิน
+    รายงานจำนวนสมาชิก, ไฟล์ชุดข้อมูล, ระเบียนข้อมูลรวม, แบบจำลอง, จำนวนครั้งที่ประเมิน,
+    แบบจำลองที่เปิดใช้งาน, สัดส่วนผลความเสี่ยง (ปกติ/มีความเสี่ยง),
+    แนวโน้มการประเมินรายวัน และประวัติการประเมินล่าสุด 5 รายการ
     """
     c = lambda t: q(f"SELECT COUNT(*) n FROM {t}", one=True)["n"]
     recs = q("SELECT COALESCE(SUM(rows),0) n FROM datasets", one=True)["n"]
+
+    # ข้อมูลแบบจำลองที่เปิดใช้งานอยู่ปัจจุบัน (Active Model)
+    am = q("SELECT id, name, accuracy, auc FROM models WHERE is_active=1 ORDER BY id DESC LIMIT 1", one=True)
+    active_model = dict(am) if am else None
+
+    # สัดส่วนผลลัพธ์การประเมินทั้งหมด (ปกติ vs มีความเสี่ยง) สำหรับ Doughnut Chart
+    normal_cnt = q("SELECT COUNT(*) n FROM predictions WHERE result='ปกติ'", one=True)["n"]
+    risk_cnt = q("SELECT COUNT(*) n FROM predictions WHERE result!='ปกติ'", one=True)["n"]
+
+    # สถิติจำนวนครั้งการประเมินแยกตามวันที่ สำหรับ Line Chart
+    daily_rows = rows(q("""
+        SELECT SUBSTR(createdate, 1, 10) AS date,
+               COUNT(*) AS total,
+               SUM(CASE WHEN result='ปกติ' THEN 1 ELSE 0 END) AS normal,
+               SUM(CASE WHEN result!='ปกติ' THEN 1 ELSE 0 END) AS risk
+        FROM predictions
+        WHERE createdate IS NOT NULL AND LENGTH(createdate) >= 10
+        GROUP BY SUBSTR(createdate, 1, 10)
+        ORDER BY date ASC
+    """))
+    daily_map = {r["date"]: r for r in daily_rows}
+    today = dt.date.today()
+    recent_dates = [(today - dt.timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
+    # รวมวันที่ย้อนหลัง 7 วันล่าสุดเข้ากับวันที่เคยมีประวัติจริง (สูงสุด 10 จุดล่าสุด) เพื่อให้กราฟแสดงข้อมูลจริงครบถ้วน
+    all_dates = sorted(set(recent_dates) | set(daily_map.keys()))[-10:]
+    daily_trend = [
+        daily_map.get(d, {"date": d, "total": 0, "normal": 0, "risk": 0})
+        for d in all_dates
+    ]
+
+    # ประวัติการประเมินล่าสุด 5 รายการ สำหรับตาราง Recent Activity
+    recent_predictions = rows(q("""
+        SELECT p.id, p.user_id, COALESCE(u.username, '-') AS username,
+               COALESCE(u.fullname, 'ไม่ระบุ') AS fullname,
+               COALESCE(m.name, 'Logistic Regression') AS model_name,
+               p.probability, p.result, p.createdate
+        FROM predictions p
+        LEFT JOIN users u ON p.user_id = u.id
+        LEFT JOIN models m ON p.model_id = m.id
+        ORDER BY p.id DESC
+        LIMIT 5
+    """))
+
     return jsonify(
-        members=c("users"), 
-        datasets=c("datasets"), 
-        records=recs, 
-        models=c("models"), 
-        predictions=c("predictions")
+        members=c("users"),
+        datasets=c("datasets"),
+        records=recs,
+        models=c("models"),
+        predictions=c("predictions"),
+        active_model=active_model,
+        risk_summary={"normal": normal_cnt, "risk": risk_cnt},
+        daily_trend=daily_trend,
+        recent_predictions=recent_predictions,
     )
 
 # ==============================================================================
@@ -972,8 +1023,24 @@ def history():
     """
     [ขอบเขต 1.3.2.7] [กระบวนการที่ 5.0 แสดงประวัติการประเมินความเสี่ยงย้อนหลัง (รูปที่ 3.24)]
     ดึงประวัติการประเมินของผู้ใช้งาน พร้อมรองรับการค้นหาอัจฉริยะ (Smart Search)
+    หากเป็นผู้ดูแลระบบและระบุ ?all=1 จะสามารถดูประวัติการประเมินทั้งหมดในระบบได้
     """
     q_str = f"%{request.args.get('q', '').strip()}%"
+    show_all = request.args.get("all") == "1" and g.user["role"] == "admin"
+    if show_all:
+        sql = """
+        SELECT p.id, p.user_id, COALESCE(u.username, '-') AS username,
+               COALESCE(u.fullname, 'ไม่ระบุ') AS fullname,
+               p.model_id, COALESCE(m.name, 'Logistic Regression') AS model_name,
+               p.inputs, p.probability, p.result, p.createdate
+        FROM predictions p
+        LEFT JOIN users u ON p.user_id = u.id
+        LEFT JOIN models m ON p.model_id = m.id
+        WHERE (p.result LIKE ? OR p.createdate LIKE ? OR CAST(p.id AS TEXT) LIKE ? OR u.username LIKE ? OR u.fullname LIKE ?)
+        ORDER BY p.id DESC
+        """
+        return jsonify(rows(q(sql, (q_str, q_str, q_str, q_str, q_str))))
+
     sql = """
     SELECT p.id, p.model_id, COALESCE(m.name, 'Logistic Regression') AS model_name,
            p.inputs, p.probability, p.result, p.createdate

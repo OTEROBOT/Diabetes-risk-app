@@ -1,7 +1,7 @@
 # Build หน้าเว็บ React แล้วรวมกับ Flask ในคอนเทนเนอร์เดียว (ใช้กับ Render ได้โดยตรง)
 FROM node:20-alpine AS web
 WORKDIR /web
-COPY frontend/package.json ./
+COPY frontend/package*.json ./
 RUN npm install
 COPY frontend/ ./
 RUN npm run build

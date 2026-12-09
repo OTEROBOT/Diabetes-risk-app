@@ -1,0 +1,22 @@
+# ไฟล์ตั้งค่า Render Blueprint ที่ Root ของ GitHub Repository
+# รองรับทั้งการ deploy แบบ Blueprint (+ New -> Blueprint) และ Web Service (Root Directory = diabetes-app)
+services:
+  - type: web
+    name: diabetes-risk-app
+    runtime: docker
+    rootDir: diabetes-app
+    dockerfilePath: Dockerfile
+    plan: free            # แพ็กเกจฟรี: ข้อมูลจะเริ่มต้นใหม่จาก seed.py เมื่อรีสตาร์ต (ต้องการถาวรให้ใช้ Starter + disk)
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ADMIN_PASSWORD
+        sync: false       # ตั้งรหัสผ่าน Admin ที่หน้า Render Dashboard -> Environment
+      - key: APP_URL
+        sync: false       # เช่น https://diabetes-risk-app.onrender.com (หรือระบบดึงจาก RENDER_EXTERNAL_URL อัตโนมัติ)
+      - key: BREVO_API_KEY
+        sync: false       # API Key จาก Brevo (ขึ้นต้น xkeysib-) สำหรับส่งอีเมลรีเซ็ตรหัสผ่าน
+      - key: MAIL_FROM_EMAIL
+        sync: false       # อีเมลผู้ส่งที่ยืนยันแล้วใน Brevo
+      - key: MAIL_FROM_NAME
+        value: เว็บแอปทำนายความเสี่ยงโรคเบาหวาน
