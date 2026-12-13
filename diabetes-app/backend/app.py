@@ -49,9 +49,10 @@
 # ==============================================================================
 
 import os                          # โมดูลจัดการเส้นทางไฟล์ ไดเรกทอรี และ Environment Variables
+import io                          # โมดูลจัดการสตรีมข้อมูลในหน่วยความจำ (CSV / Image Bytes)
 import re                          # โมดูล Regular Expressions สำหรับตรวจสอบรูปแบบอีเมล (RFC 5322)
-import json                        # โมดูลเข้ารหัส/ถอดรหัส JSON สำหรับการจัดเก็บข้อมูลโครงสร้างใน SQLite
-import sqlite3                     # ไลบรารีจัดการฐานข้อมูลเชิงสัมพันธ์ SQLite แบบไร้เซิร์ฟเวอร์
+import json                        # โมดูลเข้ารหัส/ถอดรหัส JSON สำหรับการจัดเก็บข้อมูลโครงสร้างในฐานข้อมูล
+import sqlite3                     # ไลบรารีจัดการฐานข้อมูลเชิงสัมพันธ์ SQLite (สำหรับรันบนเครื่อง Local)
 import secrets                     # โมดูลสร้างโทเค็นความปลอดภัยสูง (Cryptographically Secure Tokens)
 import hashlib                     # โมดูลคำนวณค่าแฮช SHA-256 สำหรับตรวจสอบโทเค็นรีเซ็ตรหัสผ่าน
 import datetime as dt              # โมดูลจัดการวันและเวลาสำหรับประทับเวลา (Timestamp) ในระบบ
@@ -61,9 +62,9 @@ import mailer                      # โมดูลส่งอีเมลร�
 import numpy as np                 # ไลบรารีการคำนวณเชิงตัวเลข อาร์เรย์มิติเดียว และหลายมิติ
 import pandas as pd                # ไลบรารีจัดการข้อมูลในรูปแบบ DataFrame สำหรับ Machine Learning
 
-from flask import Flask, request, jsonify, session, g, send_from_directory # เฟรมเวิร์กสร้างเว็บเซิร์ฟเวอร์และ API
-from werkzeug.security import generate_password_hash, check_password_hash   # ฟังก์ชันแฮชรหัสผ่านความปลอดภัยสูง (Scrypt / PBKDF2)
-from werkzeug.middleware.proxy_fix import ProxyFix                          # รองรับ HTTPS Reverse Proxy บน Render / Cloud Hosting
+from flask import Flask, request, jsonify, session, g, send_from_directory, Response # เฟรมเวิร์กสร้างเว็บเซิร์ฟเวอร์และ API
+from werkzeug.security import generate_password_hash, check_password_hash             # ฟังก์ชันแฮชรหัสผ่านความปลอดภัยสูง (Scrypt / PBKDF2)
+from werkzeug.middleware.proxy_fix import ProxyFix                                    # รองรับ HTTPS Reverse Proxy บน Render / Cloud Hosting
 
 # นำเข้าโมดูล Scikit-Learn สำหรับสร้างและประเมินแบบจำลอง Logistic Regression (บทที่ 2 และบทที่ 3)
 from sklearn.linear_model import LogisticRegression                                 # อัลกอริทึมการถดถอยโลจิสติก (บทที่ 2 หัวข้อ 2.2.3)
@@ -94,14 +95,24 @@ for _p in [os.path.join(BASE, ".env"), os.path.join(BASE, "..", ".env")]:
 # กำหนดโฟลเดอร์จัดเก็บฐานข้อมูล รูปภาพ และไฟล์ชุดข้อมูล CSV
 DATA = os.environ.get("DATA_DIR") or os.path.join(BASE, "data")
 os.makedirs(os.path.join(DATA, "images"), exist_ok=True)
-DB = os.path.join(DATA, "diabetes.db") # ไฟล์ฐานข้อมูล SQLite หลัก
+DB = os.path.join(DATA, "diabetes.db") # ไฟล์ฐานข้อมูล SQLite หลัก (ใช้เมื่อไม่ได้ตั้งค่า DATABASE_URL)
+
+# รองรับการทำงานคู่กับ Supabase PostgreSQL (เมื่อตั้งค่า DATABASE_URL) และ SQLite (เมื่อไม่ตั้งค่า)
+DATABASE_URL = (os.environ.get("DATABASE_URL") or "").strip()
+if DATABASE_URL.startswith("postgres://"):
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
+IS_PG = DATABASE_URL.startswith("postgresql://")
 
 def resolve_data_path(p):
-    """ฟังก์ชันช่วยตรวจสอบและค้นหาพาธไฟล์ข้อมูลจริง ทั้งแบบ Relative และ Absolute Path"""
+    """ฟังก์ชันช่วยตรวจสอบและค้นหาพาธไฟล์ข้อมูลจริง ทั้งแบบ Relative, DATA และ seed_data"""
     if not p: return ""
     if os.path.exists(p): return p
-    candidate = os.path.join(DATA, os.path.basename(p.replace("\\", "/")))
-    return candidate if os.path.exists(candidate) else p
+    bn = os.path.basename(p.replace("\\", "/"))
+    for folder in (DATA, os.path.join(BASE, "seed_data"), os.path.join(BASE, "data")):
+        candidate = os.path.join(folder, bn)
+        if os.path.exists(candidate):
+            return candidate
+    return p
 
 APP_URL = (os.environ.get("APP_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "http://localhost:5173").rstrip("/") # ที่อยู่ URL หน้าเว็บ (รองรับ Render อัตโนมัติ)
 DIST = os.path.join(BASE, "..", "frontend", "dist")                     # ที่อยู่โฟลเดอร์ Build ของ Frontend
@@ -198,6 +209,7 @@ CREATE TABLE IF NOT EXISTS models(
     cv REAL, 
     risk_q TEXT, 
     test_path TEXT, 
+    test_csv TEXT,
     is_active INTEGER DEFAULT 0, 
     createdate TEXT
 );
@@ -211,45 +223,190 @@ CREATE TABLE IF NOT EXISTS predictions(
     result TEXT, 
     createdate TEXT
 );
+
+CREATE TABLE IF NOT EXISTS images(
+    filename TEXT PRIMARY KEY,
+    content_type TEXT,
+    data BLOB,
+    createdate TEXT
+);
+"""
+
+# สคีมาสำหรับฐานข้อมูล Supabase PostgreSQL (เมื่อตั้งค่า DATABASE_URL)
+SCHEMA_PG = """
+CREATE TABLE IF NOT EXISTS users(
+    id SERIAL PRIMARY KEY,
+    username TEXT UNIQUE NOT NULL,
+    fullname TEXT NOT NULL,
+    password TEXT NOT NULL,
+    birthdate TEXT,
+    email TEXT,
+    gender TEXT,
+    diabetes_history TEXT,
+    role TEXT NOT NULL DEFAULT 'user',
+    reset_token TEXT,
+    reset_expires TEXT,
+    createdate TEXT
+);
+
+CREATE TABLE IF NOT EXISTS articles(
+    article_id SERIAL PRIMARY KEY,
+    imagepath TEXT,
+    title TEXT NOT NULL,
+    category TEXT,
+    content TEXT,
+    createdate TEXT
+);
+
+CREATE TABLE IF NOT EXISTS datasets(
+    id SERIAL PRIMARY KEY,
+    filename TEXT,
+    path TEXT,
+    rows INTEGER,
+    cols INTEGER,
+    columns TEXT,
+    createdate TEXT
+);
+
+CREATE TABLE IF NOT EXISTS models(
+    id SERIAL PRIMARY KEY,
+    name TEXT,
+    dataset_id INTEGER,
+    algorithm TEXT,
+    features TEXT,
+    weights TEXT,
+    intercept DOUBLE PRECISION,
+    test_size DOUBLE PRECISION,
+    k INTEGER,
+    smote INTEGER,
+    accuracy DOUBLE PRECISION,
+    precision DOUBLE PRECISION,
+    recall DOUBLE PRECISION,
+    f1 DOUBLE PRECISION,
+    auc DOUBLE PRECISION,
+    cv DOUBLE PRECISION,
+    risk_q TEXT,
+    test_path TEXT,
+    test_csv TEXT,
+    is_active INTEGER DEFAULT 0,
+    createdate TEXT
+);
+
+CREATE TABLE IF NOT EXISTS predictions(
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    model_id INTEGER,
+    inputs TEXT,
+    probability DOUBLE PRECISION,
+    result TEXT,
+    createdate TEXT
+);
+
+CREATE TABLE IF NOT EXISTS images(
+    filename TEXT PRIMARY KEY,
+    content_type TEXT,
+    data BYTEA,
+    createdate TEXT
+);
 """
 
 # ฟังก์ชันดึงเวลาปัจจุบันในรูปแบบมาตรฐาน YYYY-MM-DD HH:MM:SS
 def now(): return dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-# ฟังก์ชันเชื่อมต่อฐานข้อมูลสำหรับแต่ละ Request Cycle (จัดการผ่าน Flask Context)
+def _pg_connect():
+    """เปิดการเชื่อมต่อ Supabase PostgreSQL ด้วย psycopg (รองรับทั้ง Session และ Transaction Pooler)"""
+    import psycopg
+    from psycopg.rows import dict_row
+    dsn = DATABASE_URL
+    if "sslmode=" not in dsn:
+        dsn += ("&" if "?" in dsn else "?") + "sslmode=require"
+    return psycopg.connect(dsn, row_factory=dict_row, prepare_threshold=None, connect_timeout=15)
+
+# ฟังก์ชันเชื่อมต่อฐานข้อมูลสำหรับแต่ละ Request Cycle (สลับอัตโนมัติระหว่าง Supabase Postgres และ SQLite)
 def db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB, timeout=30.0)
-        g.db.row_factory = sqlite3.Row # เข้าถึงคอลัมน์ด้วยชื่อฟิลด์แบบ Dictionary
-        g.db.execute("PRAGMA busy_timeout=30000;")
+        if IS_PG:
+            g.db = _pg_connect()
+        else:
+            g.db = sqlite3.connect(DB, timeout=30.0)
+            g.db.row_factory = sqlite3.Row # เข้าถึงคอลัมน์ด้วยชื่อฟิลด์แบบ Dictionary
+            g.db.execute("PRAGMA busy_timeout=30000;")
     return g.db
 
 @app.teardown_appcontext
 def close(_):
     """ปิดการเชื่อมต่อฐานข้อมูลเมื่อเสร็จสิ้นการประมวลผล Request"""
     d = g.pop("db", None)
-    if d: d.close()
+    if d:
+        try: d.close()
+        except Exception: pass
 
 def init_db():
-    """สร้างตารางในฐานข้อมูล SQLite หากยังไม่มี เปิดโหมด WAL รองรับผู้ใช้หลายคนพร้อมกัน และอัปเกรดคอลัมน์อัตโนมัติ"""
+    """สร้างตารางในฐานข้อมูล (Supabase PostgreSQL หรือ SQLite) และอัปเกรดคอลัมน์อัตโนมัติ"""
+    if IS_PG:
+        c = _pg_connect()
+        try:
+            with c.cursor() as cur:
+                for stmt in [s.strip() for s in SCHEMA_PG.split(";") if s.strip()]:
+                    cur.execute(stmt)
+                cur.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_expires TEXT")
+                cur.execute("ALTER TABLE models ADD COLUMN IF NOT EXISTS risk_q TEXT")
+                cur.execute("ALTER TABLE models ADD COLUMN IF NOT EXISTS test_csv TEXT")
+            c.commit()
+        finally:
+            c.close()
+        return
+
     c = sqlite3.connect(DB, timeout=30.0)
     c.execute("PRAGMA journal_mode=WAL;")
     c.execute("PRAGMA synchronous=NORMAL;")
     c.executescript(SCHEMA)
-    for t, col, typ in (("users", "reset_expires", "TEXT"), ("models", "risk_q", "TEXT")):
+    for t, col, typ in (("users", "reset_expires", "TEXT"), ("models", "risk_q", "TEXT"), ("models", "test_csv", "TEXT")):
         cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
         if col not in cols:
             c.execute(f"ALTER TABLE {t} ADD COLUMN {col} {typ}")
     c.commit()
     c.close()
 
-# ฟังก์ชันช่วยสั่งคำสั่งคิวรี SQL อ่านข้อมูล (Query)
+def _pg_sql(sql, is_query=False):
+    """แปลง SQL Placeholder '?' เป็น '%s' (และ LIKE -> ILIKE สำหรับค้นหาบน PostgreSQL)"""
+    s = sql.replace("?", "%s")
+    if is_query:
+        s = s.replace(" LIKE ", " ILIKE ")
+    return s
+
+# ฟังก์ชันช่วยสั่งคำสั่งคิวรี SQL อ่านข้อมูล (Query) ใช้ได้ทั้ง SQLite และ PostgreSQL
 def q(sql, a=(), one=False):
+    if IS_PG:
+        with db().cursor() as cur:
+            cur.execute(_pg_sql(sql, is_query=True), a)
+            r = cur.fetchall()
+        return (r[0] if r else None) if one else r
     r = db().execute(sql, a).fetchall()
     return (r[0] if r else None) if one else r
 
-# ฟังก์ชันช่วยสั่งคำสั่งคิวรี SQL เขียนข้อมูล (Execute INSERT/UPDATE/DELETE)
+# ฟังก์ชันช่วยสั่งคำสั่งคิวรี SQL เขียนข้อมูล (Execute INSERT/UPDATE/DELETE) ใช้ได้ทั้ง SQLite และ PostgreSQL
 def ex(sql, a=()):
+    if IS_PG:
+        pg = _pg_sql(sql, is_query=False).strip().rstrip(";")
+        low = pg.lower()
+        ret_col = None
+        if low.startswith("insert into articles"):
+            ret_col = "article_id"
+        elif low.startswith(("insert into users", "insert into datasets", "insert into models", "insert into predictions")):
+            ret_col = "id"
+        if ret_col and "returning " not in low:
+            pg = f"{pg} RETURNING {ret_col}"
+        try:
+            with db().cursor() as cur:
+                cur.execute(pg, a)
+                row = cur.fetchone() if ret_col else None
+            db().commit()
+            return row[ret_col] if row else None
+        except Exception:
+            db().rollback()
+            raise
+
     c = db().execute(sql, a)
     db().commit()
     return c.lastrowid
@@ -515,28 +672,37 @@ def art_del(i):
     ex("DELETE FROM articles WHERE article_id=?", (i,))
     return jsonify(ok=True, message="ลบบทความเรียบร้อยแล้ว")
 
-MAGIC = ((b"\xff\xd8\xff", "jpg"), (b"\x89PNG\r\n\x1a\n", "png"), (b"GIF8", "gif"))
+MAGIC = ((b"\xff\xd8\xff", "jpg", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "png", "image/png"), (b"GIF8", "gif", "image/gif"))
 @app.post("/api/upload-image")
 @auth("admin")
 def upload_image():
     """
-    [ขอบเขต 1.3.1.3] อัปโหลดไฟล์รูปภาพประกอบบทความความรู้ (ตรวจสอบขนาดไม่เกิน 3MB และ Magic Bytes)
+    [ขอบเขต 1.3.1.3] อัปโหลดไฟล์รูปภาพประกอบบทความความรู้ (ตรวจสอบขนาดไม่เกิน 3MB และบันทึกลงฐานข้อมูลด้วยเพื่อป้องกันรูปหายบน Render)
     """
     f = request.files.get("file")
     raw = f.read(3 * 1024 * 1024 + 1) if f else b""
     if not raw or len(raw) > 3 * 1024 * 1024: return err("ไฟล์รูปภาพต้องมีขนาดไม่เกิน 3 MB")
-    ext = next((e for m, e in MAGIC if raw.startswith(m)), "webp" if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" else None)
-    if not ext: return err("รองรับเฉพาะไฟล์รูปภาพนามสกุล JPG, PNG, GIF, WEBP เท่านั้น")
+    hit = next(((e, mtype) for m, e, mtype in MAGIC if raw.startswith(m)), None)
+    if not hit and raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        hit = ("webp", "image/webp")
+    if not hit: return err("รองรับเฉพาะไฟล์รูปภาพนามสกุล JPG, PNG, GIF, WEBP เท่านั้น")
+    ext, mime = hit
     n = f"{secrets.token_hex(8)}.{ext}"
-    open(os.path.join(DATA, "images", n), "wb").write(raw)
+    with open(os.path.join(DATA, "images", n), "wb") as img_f:
+        img_f.write(raw)
+    ex("INSERT INTO images(filename, content_type, data, createdate) VALUES(?,?,?,?)", (n, mime, raw, now()))
     return jsonify(url=f"/api/images/{n}")
 
 @app.get("/api/images/<name>")
 def get_image(name):
-    """ส่งไฟล์รูปภาพประกอบบทความความรู้ (ตรวจสอบทั้งโฟลเดอร์ DATA และ seed_data เพื่อป้องกันรูปหาย)"""
+    """ส่งไฟล์รูปภาพประกอบบทความความรู้ (ตรวจสอบจากดิสก์, seed_data และฐานข้อมูล Supabase/SQLite)"""
+    safe = os.path.basename(name)
     for d in (os.path.join(DATA, "images"), os.path.join(BASE, "seed_data", "images"), os.path.join(BASE, "data", "images")):
-        if os.path.exists(os.path.join(d, name)):
-            return send_from_directory(d, name)
+        if os.path.exists(os.path.join(d, safe)):
+            return send_from_directory(d, safe)
+    row = q("SELECT content_type, data FROM images WHERE filename=?", (safe,), one=True)
+    if row:
+        return Response(bytes(row["data"]), mimetype=row["content_type"] or "image/jpeg")
     return err("ไม่พบรูปภาพ", 404)
 
 # ==============================================================================
@@ -624,16 +790,16 @@ def dashboard():
     แบบจำลองที่เปิดใช้งาน, สัดส่วนผลความเสี่ยง (ปกติ/มีความเสี่ยง),
     แนวโน้มการประเมินรายวัน และประวัติการประเมินล่าสุด 5 รายการ
     """
-    c = lambda t: q(f"SELECT COUNT(*) n FROM {t}", one=True)["n"]
-    recs = q("SELECT COALESCE(SUM(rows),0) n FROM datasets", one=True)["n"]
+    c = lambda t: int(q(f"SELECT COUNT(*) n FROM {t}", one=True)["n"] or 0)
+    recs = int(q("SELECT COALESCE(SUM(rows),0) n FROM datasets", one=True)["n"] or 0)
 
     # ข้อมูลแบบจำลองที่เปิดใช้งานอยู่ปัจจุบัน (Active Model)
     am = q("SELECT id, name, accuracy, auc FROM models WHERE is_active=1 ORDER BY id DESC LIMIT 1", one=True)
     active_model = dict(am) if am else None
 
     # สัดส่วนผลลัพธ์การประเมินทั้งหมด (ปกติ vs มีความเสี่ยง) สำหรับ Doughnut Chart
-    normal_cnt = q("SELECT COUNT(*) n FROM predictions WHERE result='ปกติ'", one=True)["n"]
-    risk_cnt = q("SELECT COUNT(*) n FROM predictions WHERE result!='ปกติ'", one=True)["n"]
+    normal_cnt = int(q("SELECT COUNT(*) n FROM predictions WHERE result='ปกติ'", one=True)["n"] or 0)
+    risk_cnt = int(q("SELECT COUNT(*) n FROM predictions WHERE result!='ปกติ'", one=True)["n"] or 0)
 
     # สถิติจำนวนครั้งการประเมินแยกตามวันที่ สำหรับ Line Chart
     daily_rows = rows(q("""
@@ -646,7 +812,15 @@ def dashboard():
         GROUP BY SUBSTR(createdate, 1, 10)
         ORDER BY date ASC
     """))
-    daily_map = {r["date"]: r for r in daily_rows}
+    daily_map = {
+        r["date"]: {
+            "date": r["date"],
+            "total": int(r["total"] or 0),
+            "normal": int(r["normal"] or 0),
+            "risk": int(r["risk"] or 0),
+        }
+        for r in daily_rows
+    }
     today = dt.date.today()
     recent_dates = [(today - dt.timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
     # รวมวันที่ย้อนหลัง 7 วันล่าสุดเข้ากับวันที่เคยมีประวัติจริง (สูงสุด 10 จุดล่าสุด) เพื่อให้กราฟแสดงข้อมูลจริงครบถ้วน
@@ -860,10 +1034,12 @@ def train():
         ("", ds["id"], "Logistic Regression", json.dumps(feats), json.dumps(list(map(float, w))), b0, ts, k, int(sm), mt["accuracy"], mt["precision"], mt["recall"], mt["f1"], mt["auc"], float(np.mean(cv)), json.dumps(rq), now())
     )
     
-    # บันทึกชุดทดสอบแยกเป็นไฟล์ CSV ไว้เพื่อรองรับการกดทดสอบซ้ำ (Process 4.3)
+    # บันทึกชุดทดสอบแยกเป็นไฟล์ CSV และเก็บสำรองลงฐานข้อมูลเพื่อรองรับการกดทดสอบซ้ำ (Process 4.3)
     tp = os.path.join(DATA, f"model_{mid}_test.csv")
-    pd.concat([Xte, yte], axis=1).to_csv(tp, index=False)
-    ex("UPDATE models SET name=?, test_path=? WHERE id=?", (f"LogReg #{mid}" + (" +SMOTE" if sm else ""), tp, mid))
+    test_df = pd.concat([Xte, yte], axis=1)
+    test_csv_text = test_df.to_csv(index=False)
+    test_df.to_csv(tp, index=False)
+    ex("UPDATE models SET name=?, test_path=?, test_csv=? WHERE id=?", (f"LogReg #{mid}" + (" +SMOTE" if sm else ""), tp, test_csv_text, mid))
     
     return jsonify(ok=True, message="ฝึกแบบจำลองสำเร็จ", id=mid, **mt, cv=float(np.mean(cv)), cv_folds=cv)
 
@@ -883,9 +1059,14 @@ def model_test(i):
     ส่งคืนค่า Accuracy, Precision, Recall, F1, ROC-AUC และ Confusion Matrix (TP, TN, FP, FN)
     """
     m = q("SELECT * FROM models WHERE id=?", (i,), one=True)
-    tp = resolve_data_path(m["test_path"]) if m else ""
-    if not m or not tp or not os.path.exists(tp): return err("ไม่พบแบบจำลองหรือไฟล์ชุดทดสอบ", 404)
-    t = pd.read_csv(tp)
+    if not m: return err("ไม่พบแบบจำลอง", 404)
+    tp = resolve_data_path(m["test_path"])
+    if tp and os.path.exists(tp):
+        t = pd.read_csv(tp)
+    elif m["test_csv"]:
+        t = pd.read_csv(io.StringIO(m["test_csv"]))
+    else:
+        return err("ไม่พบไฟล์ชุดทดสอบของแบบจำลองนี้", 404)
     f = json.loads(m["features"])
     return jsonify(metrics(t[f], t[TARGET], json.loads(m["weights"]), m["intercept"]) | {"n_test": len(t)})
 

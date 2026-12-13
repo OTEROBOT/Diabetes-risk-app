@@ -11,6 +11,8 @@ services:
     envVars:
       - key: SECRET_KEY
         generateValue: true
+      - key: DATABASE_URL
+        sync: false       # ลิงก์ PostgreSQL จาก Supabase (Session Pooler) เพื่อเก็บข้อมูลผู้ใช้/ประวัติถาวร
       - key: ADMIN_PASSWORD
         sync: false       # ตั้งในหน้า Render (ก่อน deploy ครั้งแรก)
       - key: APP_URL
