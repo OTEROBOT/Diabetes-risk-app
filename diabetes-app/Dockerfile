@@ -13,5 +13,6 @@ RUN pip install --no-cache-dir -r backend/requirements.txt
 COPY backend/ backend/
 COPY --from=web /web/dist frontend/dist
 ENV PORT=10000 DATA_DIR=/var/data
-# seed.py ทำซ้ำได้ปลอดภัย: สร้างข้อมูลเริ่มต้น + เทรนโมเดลเฉพาะเมื่อฐานข้อมูลยังว่าง
-CMD ["sh", "-c", "cd backend && python seed.py && gunicorn -w 2 -b 0.0.0.0:${PORT} --timeout 180 app:app"]
+# seed.py ทำซ้ำได้ปลอดภัย: สร้างข้อมูลเริ่มต้น + รูปภาพบทความ + เทรนโมเดลเฉพาะเมื่อฐานข้อมูลยังว่าง
+# ใช้ Gunicorn 2 Workers x 4 Threads รองรับผู้ใช้งานพร้อมกันได้เสถียรขึ้น
+CMD ["sh", "-c", "cd backend && python seed.py && gunicorn -w 2 --threads 4 -b 0.0.0.0:${PORT} --timeout 180 app:app"]

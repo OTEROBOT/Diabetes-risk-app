@@ -219,8 +219,9 @@ def now(): return dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 # ฟังก์ชันเชื่อมต่อฐานข้อมูลสำหรับแต่ละ Request Cycle (จัดการผ่าน Flask Context)
 def db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB)
+        g.db = sqlite3.connect(DB, timeout=30.0)
         g.db.row_factory = sqlite3.Row # เข้าถึงคอลัมน์ด้วยชื่อฟิลด์แบบ Dictionary
+        g.db.execute("PRAGMA busy_timeout=30000;")
     return g.db
 
 @app.teardown_appcontext
@@ -230,8 +231,10 @@ def close(_):
     if d: d.close()
 
 def init_db():
-    """สร้างตารางในฐานข้อมูล SQLite หากยังไม่มี และอัปเกรดคอลัมน์อัตโนมัติ"""
-    c = sqlite3.connect(DB)
+    """สร้างตารางในฐานข้อมูล SQLite หากยังไม่มี เปิดโหมด WAL รองรับผู้ใช้หลายคนพร้อมกัน และอัปเกรดคอลัมน์อัตโนมัติ"""
+    c = sqlite3.connect(DB, timeout=30.0)
+    c.execute("PRAGMA journal_mode=WAL;")
+    c.execute("PRAGMA synchronous=NORMAL;")
     c.executescript(SCHEMA)
     for t, col, typ in (("users", "reset_expires", "TEXT"), ("models", "risk_q", "TEXT")):
         cols = [r[1] for r in c.execute(f"PRAGMA table_info({t})")]
@@ -530,8 +533,11 @@ def upload_image():
 
 @app.get("/api/images/<name>")
 def get_image(name):
-    """ส่งไฟล์รูปภาพประกอบบทความความรู้เพื่อแสดงผลบนหน้าเว็บ"""
-    return send_from_directory(os.path.join(DATA, "images"), name)
+    """ส่งไฟล์รูปภาพประกอบบทความความรู้ (ตรวจสอบทั้งโฟลเดอร์ DATA และ seed_data เพื่อป้องกันรูปหาย)"""
+    for d in (os.path.join(DATA, "images"), os.path.join(BASE, "seed_data", "images"), os.path.join(BASE, "data", "images")):
+        if os.path.exists(os.path.join(d, name)):
+            return send_from_directory(d, name)
+    return err("ไม่พบรูปภาพ", 404)
 
 # ==============================================================================
 # กลุ่ม API ที่ 3: ระบบจัดการผู้ใช้งาน (User Management for Admin)
