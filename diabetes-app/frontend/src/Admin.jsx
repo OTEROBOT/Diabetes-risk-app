@@ -853,7 +853,6 @@ export function Datasets() {
 export function TrainModel() {
   const [ds, setDs] = useState([])
   const [id, setId] = useState('')
-  const [sel, setSel] = useState(DEFAULT11)       // ตัวแปรที่เลือก (ค่าเริ่มต้น 11 ตัวแปรตามขอบเขต 1.3.2.3)
   const [split, setSplit] = useState(0.2)        // สัดส่วน Test Split: 0.2 = 80/20 (ขอบเขต 1.3.4.5)
   const [k, setK] = useState(5)                  // K-Fold Cross Validation: 5-Fold (ขอบเขต 1.3.4.5)
   const [sm, setSm] = useState(false)            // ตัวเลือกเปิดใช้งาน SMOTE
@@ -869,16 +868,14 @@ export function TrainModel() {
   }, [])
 
   const cur = ds.find(d => d.id === +id)
-  const cols = cur ? JSON.parse(cur.columns).filter(c => c !== 'Diabetes_binary') : []
-  const tog = c => setSel(sel.includes(c) ? sel.filter(x => x !== c) : [...sel, c])
 
-  // ดำเนินการฝึกโมเดล (Process 4.1 & 4.2)
+  // ดำเนินการฝึกโมเดล (Process 4.1 & 4.2) โดยล็อกค่าตัวแปรเป็น 11 ตัวแปรมาตรฐาน (DEFAULT11) เสมอ
   const train = async () => {
     setE(''); setR(null); setBusy(true)
     try { 
       const res = await api('/models/train', 'POST', { 
         dataset_id: +id, 
-        features: sel, 
+        features: DEFAULT11, 
         test_size: split, 
         k, 
         smote: sm 
@@ -896,7 +893,7 @@ export function TrainModel() {
         
         {/* เลือกชุดข้อมูลสำหรับฝึกโมเดล */}
         <label>เลือกชุดข้อมูล (Select Dataset)</label>
-        <select value={id} onChange={x => { setId(x.target.value); setSel(DEFAULT11) }}>
+        <select value={id} onChange={x => setId(x.target.value)}>
           {!ds.length && <option>ยังไม่มีชุดข้อมูลในระบบ (กรุณาไปที่ Upload Dataset)</option>}
           {ds.map(d => (
             <option key={d.id} value={d.id}>
@@ -939,29 +936,23 @@ export function TrainModel() {
           เปิดใช้งาน SMOTE (Synthetic Minority Over-sampling Technique สำหรับจัดการชุดข้อมูลไม่สมดุล)
         </label>
 
-        {/* เลือกตัวแปรคุณลักษณะ (Feature Selection) */}
-        <div className="bar" style={{ marginTop: 16 }}>
-          <b>เลือกตัวแปรคุณลักษณะสุขภาพ (Selected {sel.length}/{cols.length} Features)</b>
-          <span>
-            <button className="btn sm sec2" onClick={() => setSel(cols)}>เลือกทั้งหมด (All)</button>{' '}
-            <button className="btn sm sec2" onClick={() => setSel(DEFAULT11.filter(c => cols.includes(c)))}>
-              11 ตัวแปรมาตรฐาน (Default 11)
-            </button>
-          </span>
+        {/* แสดงรายชื่อตัวแปรคุณลักษณะสุขภาพ 11 ตัวแปรมาตรฐานแบบอ่านอย่างเดียว (Read-only) */}
+        <div className="bar" style={{ marginTop: 18, marginBottom: 6 }}>
+          <b>ตัวแปรคุณลักษณะสุขภาพที่ใช้ฝึกแบบจำลอง (11 ตัวแปรมาตรฐาน)</b>
         </div>
-        <div className="feat">
-          {cols.map(c => (
-            <label key={c}>
-              <input type="checkbox" checked={sel.includes(c)} onChange={() => tog(c)} />
-              {c}
-            </label>
+        <div className="feat-readonly">
+          {DEFAULT11.map((c, idx) => (
+            <div className="feat-chip" key={c}>
+              <span className="feat-chip-num">{idx + 1}</span>
+              <span>{c}</span>
+            </div>
           ))}
         </div>
 
         {/* ปุ่มสั่งฝึกโมเดล */}
         <div style={{ textAlign: 'center', marginTop: 20 }}>
           <button className="btn" disabled={busy || !cur} onClick={train}>
-            {busy ? 'กำลังฝึกสอนแบบจำลองทางสถิติ...' : `Train Model (${sel.length} ตัวแปร)`}
+            {busy ? 'กำลังฝึกสอนแบบจำลองทางสถิติ...' : `Train Model (${DEFAULT11.length} ตัวแปร)`}
           </button>
         </div>
 
