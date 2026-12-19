@@ -529,7 +529,7 @@ th { background: #eef3fb; white-space: nowrap; }
 }
 
 /* ============================================================================
- * Modern Admin Dashboard (/admin) — KPI Cards 3x2, Data Visualization & Activity
+ * Modern Admin Dashboard (/admin) — 4 KPI Cards (2x2 Layout จบในหน้าเดียว)
  * ============================================================================ */
 .admin-dash-head {
   display: flex;
@@ -552,9 +552,8 @@ th { background: #eef3fb; white-space: nowrap; }
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
 }
 
 .kpi-card {
@@ -659,68 +658,6 @@ th { background: #eef3fb; white-space: nowrap; }
   margin-top: 4px;
 }
 
-.charts-grid {
-  display: grid;
-  grid-template-columns: 1fr 1.55fr;
-  gap: 18px;
-  margin-bottom: 20px;
-}
-.chart-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 18px 20px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
-  display: flex;
-  flex-direction: column;
-}
-.chart-card h4 {
-  margin: 0 0 4px;
-  font-size: 16px;
-  color: #0f172a;
-}
-.chart-sub {
-  font-size: 13px;
-  color: #64748b;
-  margin-bottom: 14px;
-}
-.chart-box {
-  position: relative;
-  height: 250px;
-  width: 100%;
-}
-.chart-stats-pills {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-  justify-content: center;
-}
-.chart-pill {
-  font-size: 13px;
-  font-weight: 600;
-  padding: 4px 12px;
-  border-radius: 99px;
-}
-
-.activity-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 18px 20px;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
-  overflow-x: auto;
-}
-.activity-card table th {
-  background: #f8fafc;
-  color: #475569;
-  font-weight: 700;
-  border-color: #e2e8f0;
-}
-.activity-card table td {
-  border-color: #e2e8f0;
-}
-
 /* ============================================================================
  * Multi-Device Responsive Design (TV / Desktop / Laptop / iPad / Mobile)
  * ============================================================================ */
@@ -735,11 +672,6 @@ th { background: #eef3fb; white-space: nowrap; }
   height: clamp(420px, 72vh, 800px);
   border: none;
   display: block;
-}
-
-@media (max-width: 1020px) {
-  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .charts-grid { grid-template-columns: 1fr; }
 }
 
 /* iPad แนวตั้ง & มือถือ (<= 900px): เปลี่ยนเมนูด้านข้างเป็น Slide-over Drawer เพื่อประหยัดพื้นที่หน้าจอ */

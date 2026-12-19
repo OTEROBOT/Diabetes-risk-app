@@ -27,33 +27,9 @@
 
 import React, { useEffect, useState, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import {
-  Chart as ChartJS,
-  ArcElement,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Filler,
-  Tooltip,
-  Legend
-} from 'chart.js'
-import { Doughnut, Line } from 'react-chartjs-2'
 import { api, pct } from './api.js'
 import { Msg, ARTICLE_CATEGORIES } from './App.jsx'
 import { useConfirm } from './ConfirmModal.jsx'
-
-// ลงทะเบียนโมดูลของ Chart.js สำหรับสร้างกราฟโดนัทและกราฟเส้น
-ChartJS.register(
-  ArcElement,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  Filler,
-  Tooltip,
-  Legend
-)
 
 // 11 ตัวแปรคุณลักษณะสุขภาพมาตรฐานตามที่กำหนดในขอบเขต 1.3.2.3 และบทที่ 3 ตารางที่ 3.4
 const DEFAULT11 = [
@@ -63,15 +39,15 @@ const DEFAULT11 = [
 ]
 
 // ==============================================================================
-// ส่วนที่ 1: แผงควบคุมสถิติและภาพรวมระบบ (Modern Admin Dashboard Component)
-// ขอบเขต: 1.3.1.5 (แสดงสถิติสมาชิก, ชุดข้อมูล, ระเบียนข้อมูล, แบบจำลอง, การประเมิน, ความแม่นยำ)
+// ส่วนที่ 1: แผงควบคุมสถิติและภาพรวมระบบ (Admin Dashboard Component)
+// ขอบเขต: 1.3.1.5 (แสดงสถิติและภาพรวมการใช้งานระบบ: สมาชิก, ชุดข้อมูล, แบบจำลอง, การประเมิน)
 // กระบวนการ: 7.0 (ระบบแสดงผลสถิติและภาพรวม / ตารางที่ 3.28 - 3.30 / รูปที่ 3.28)
 // ==============================================================================
 export function Dashboard() {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
 
-  // ดึงข้อมูลสถิติรวม กราฟ และรายการล่าสุดจาก API /api/dashboard
+  // ดึงข้อมูลสถิติภาพรวมของระบบจาก API /api/dashboard
   useEffect(() => {
     api('/dashboard').then(setD).catch(x => setErr(x.message))
   }, [])
@@ -81,11 +57,8 @@ export function Dashboard() {
 
   const normalCnt = d.risk_summary?.normal ?? 0
   const riskCnt = d.risk_summary?.risk ?? 0
-  const totalPred = normalCnt + riskCnt
-  const normalPct = totalPred ? ((normalCnt / totalPred) * 100).toFixed(1) : '0.0'
-  const riskPct = totalPred ? ((riskCnt / totalPred) * 100).toFixed(1) : '0.0'
 
-  // การ์ดสรุปสถิติ KPI จำนวน 6 ใบ จัดเรียงเป็น 3x2 สมดุล พร้อมไอคอน ลิงก์ด่วน และโทนสีแยกตามหมวด
+  // การ์ดสรุปสถิติหลัก 4 ใบตามขอบเขตระบบ จัดเรียงแบบ 2x2 จบในหน้าเดียว
   const kpis = [
     {
       tone: 'blue',
@@ -107,7 +80,7 @@ export function Dashboard() {
       tone: 'teal',
       title: 'จำนวนชุดข้อมูล (ไฟล์ CSV)',
       value: d.datasets.toLocaleString(),
-      sub: 'ชุดข้อมูลพร้อมใช้สำหรับฝึกสอนโมเดล',
+      sub: `รวมทั้งหมด ${d.records.toLocaleString()} ระเบียนข้อมูลสุขภาพ`,
       to: '/admin/datasets',
       linkText: 'จัดการไฟล์ →',
       icon: (
@@ -120,25 +93,12 @@ export function Dashboard() {
       )
     },
     {
-      tone: 'purple',
-      title: 'จำนวนระเบียนข้อมูลรวมทั้งหมด',
-      value: d.records.toLocaleString(),
-      sub: 'จำนวนแถวข้อมูลสุขภาพทั้งหมดในระบบ',
-      to: '/admin/datasets',
-      linkText: 'ดูชุดข้อมูล →',
-      icon: (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-          <ellipse cx="12" cy="5" rx="9" ry="3" />
-          <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" />
-          <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
-        </svg>
-      )
-    },
-    {
       tone: 'amber',
       title: 'จำนวนแบบจำลองที่สร้างขึ้น',
       value: d.models.toLocaleString(),
-      sub: 'แบบจำลอง Logistic Regression ทั้งหมด',
+      sub: d.active_model
+        ? `เปิดใช้งาน: ${d.active_model.name} (Accuracy ${pct(d.active_model.accuracy)})`
+        : 'ยังไม่มีแบบจำลองที่เปิดใช้งาน',
       to: '/admin/models',
       linkText: 'จัดการโมเดล →',
       icon: (
@@ -168,114 +128,8 @@ export function Dashboard() {
           <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
         </svg>
       )
-    },
-    {
-      tone: 'emerald',
-      title: 'ความแม่นยำโมเดลปัจจุบัน',
-      value: d.active_model ? pct(d.active_model.accuracy) : '-',
-      sub: d.active_model
-        ? `โมเดลที่เปิดใช้งาน: ${d.active_model.name} (AUC ${pct(d.active_model.auc)})`
-        : 'ยังไม่มีโมเดลที่เปิดใช้งาน',
-      to: '/admin/models',
-      linkText: 'ทดสอบ / เปลี่ยน →',
-      icon: (
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-          <path d="m9 12 2 2 4-4" />
-        </svg>
-      )
     }
   ]
-
-  // ข้อมูลกราฟที่ 1 (ซ้าย): Doughnut Chart แสดงสัดส่วน "ปกติ" เทียบกับ "มีความเสี่ยง"
-  const doughnutData = {
-    labels: ['ปกติ (No Diabetes)', 'มีความเสี่ยง (Prediabetes / Diabetes)'],
-    datasets: [
-      {
-        data: [normalCnt, riskCnt],
-        backgroundColor: ['#10b981', '#ef4444'],
-        hoverBackgroundColor: ['#059669', '#dc2626'],
-        borderColor: '#ffffff',
-        borderWidth: 3,
-        cutout: '66%'
-      }
-    ]
-  }
-  const doughnutOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    plugins: {
-      legend: {
-        position: 'bottom',
-        labels: { padding: 16, font: { family: 'Sarabun, sans-serif', size: 13 } }
-      },
-      tooltip: {
-        callbacks: {
-          label: ctx => {
-            const val = ctx.parsed || 0
-            const p = totalPred ? ((val / totalPred) * 100).toFixed(1) : '0.0'
-            return ` ${ctx.label}: ${val} ครั้ง (${p}%)`
-          }
-        }
-      }
-    }
-  }
-
-  // ข้อมูลกราฟที่ 2 (ขวา): Line Chart แสดงสถิติจำนวนครั้งการประเมินย้อนหลังรายวัน
-  const trend = d.daily_trend || []
-  const lineData = {
-    labels: trend.map(x => x.date),
-    datasets: [
-      {
-        label: 'ประเมินทั้งหมด (ครั้ง)',
-        data: trend.map(x => x.total),
-        borderColor: '#2563eb',
-        backgroundColor: 'rgba(37, 99, 235, 0.12)',
-        fill: true,
-        tension: 0.35,
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        pointBackgroundColor: '#2563eb'
-      },
-      {
-        label: 'พบความเสี่ยง (ครั้ง)',
-        data: trend.map(x => x.risk),
-        borderColor: '#ef4444',
-        backgroundColor: 'rgba(239, 68, 68, 0.08)',
-        borderDash: [5, 4],
-        fill: false,
-        tension: 0.35,
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        pointBackgroundColor: '#ef4444'
-      }
-    ]
-  }
-  const lineOptions = {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { mode: 'index', intersect: false },
-    plugins: {
-      legend: {
-        position: 'top',
-        align: 'end',
-        labels: { boxWidth: 12, font: { family: 'Sarabun, sans-serif', size: 13 } }
-      }
-    },
-    scales: {
-      y: {
-        beginAtZero: true,
-        ticks: { stepSize: 1, precision: 0, font: { family: 'Sarabun, sans-serif' } },
-        grid: { color: '#f1f5f9' }
-      },
-      x: {
-        ticks: { font: { family: 'Sarabun, sans-serif', size: 12 } },
-        grid: { display: false }
-      }
-    }
-  }
-
-  const recent = d.recent_predictions || []
 
   return (
     <div className="page">
@@ -283,14 +137,14 @@ export function Dashboard() {
       <div className="admin-dash-head">
         <div>
           <h3>Dashboard สรุปภาพรวมของระบบ</h3>
-          <div className="admin-dash-sub">ติดตามสถิติผู้ใช้งาน ชุดข้อมูล ประสิทธิภาพแบบจำลอง และผลการประเมินความเสี่ยงแบบเรียลไทม์</div>
+          <div className="admin-dash-sub">ภาพรวมจำนวนสมาชิก ชุดข้อมูล แบบจำลอง และสถิติการประเมินความเสี่ยงในระบบ</div>
         </div>
         <Link to="/admin/train" style={{ textDecoration: 'none' }}>
           <button className="btn sm">+ ฝึกสอนโมเดลใหม่</button>
         </Link>
       </div>
 
-      {/* 1. การ์ดสรุปสถิติ KPI Cards (6 การ์ด สมดุล 3x2) */}
+      {/* การ์ดสรุปสถิติ KPI 4 ใบหลัก จัดเรียงแบบ 2x2 สมดุล */}
       <div className="kpi-grid">
         {kpis.map(k => (
           <div className={`kpi-card kpi-${k.tone}`} key={k.title}>
@@ -305,91 +159,6 @@ export function Dashboard() {
             </div>
           </div>
         ))}
-      </div>
-
-      {/* 2. ส่วนแสดงกราฟวิเคราะห์ข้อมูล (Data Visualization) */}
-      <div className="charts-grid">
-        <div className="chart-card">
-          <h4>สัดส่วนผลการประเมินความเสี่ยง</h4>
-          <div className="chart-sub">เปรียบเทียบสัดส่วนผู้ประเมินที่มีผล "ปกติ" กับ "มีความเสี่ยง"</div>
-          {totalPred === 0 ? (
-            <div className="chart-box" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}>
-              ยังไม่มีข้อมูลผลการประเมินในระบบ
-            </div>
-          ) : (
-            <>
-              <div className="chart-box">
-                <Doughnut data={doughnutData} options={doughnutOptions} />
-              </div>
-              <div className="chart-stats-pills">
-                <span className="chart-pill normal">ปกติ: {normalCnt} ({normalPct}%)</span>
-                <span className="chart-pill risk">มีความเสี่ยง: {riskCnt} ({riskPct}%)</span>
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="chart-card">
-          <h4>สถิติการประเมินความเสี่ยงย้อนหลัง (รายวัน)</h4>
-          <div className="chart-sub">จำนวนครั้งที่ผู้ใช้งานเข้ามาประเมินความเสี่ยงและจำนวนที่พบความเสี่ยง</div>
-          <div className="chart-box" style={{ height: 280 }}>
-            <Line data={lineData} options={lineOptions} />
-          </div>
-        </div>
-      </div>
-
-      {/* 3. ส่วนรายการกิจกรรมล่าสุด (Recent Activity Table) */}
-      <div className="activity-card">
-        <div className="bar" style={{ marginBottom: 14 }}>
-          <div>
-            <h4 style={{ margin: 0, fontSize: 17, color: '#0f172a' }}>📋 รายการประเมินความเสี่ยงล่าสุด (5 รายการล่าสุด)</h4>
-            <span className="muted" style={{ fontSize: 13 }}>อัปเดตประวัติการประเมินจากผู้ใช้งานทั้งหมดในระบบ</span>
-          </div>
-          <Link to="/history?all=1" style={{ textDecoration: 'none' }}>
-            <button className="btn sm sec2">ดูประวัติทั้งหมด →</button>
-          </Link>
-        </div>
-
-        {!recent.length ? (
-          <div className="err">ยังไม่มีประวัติการประเมินความเสี่ยงในระบบ</div>
-        ) : (
-          <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>รหัสประเมิน</th>
-                <th>วันที่ / เวลา</th>
-                <th>ผู้ใช้งาน</th>
-                <th>โมเดลที่ใช้</th>
-                <th>ค่าความน่าจะเป็น (P)</th>
-                <th>สถานะความเสี่ยง</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recent.map(r => (
-                <tr key={r.id}>
-                  <td><b>#{String(r.id).padStart(5, '0')}</b></td>
-                  <td>{r.createdate}</td>
-                  <td>
-                    <span style={{ fontWeight: 600, color: '#0f172a' }}>{r.fullname}</span>{' '}
-                    <span className="muted">(@{r.username})</span>
-                  </td>
-                  <td>{r.model_name}</td>
-                  <td>
-                    <b>{Number(r.probability).toFixed(4)}</b>{' '}
-                    <span className="muted">({pct(r.probability)})</span>
-                  </td>
-                  <td>
-                    <span className={'badge ' + (r.result === 'ปกติ' ? 'normal' : 'risk')}>
-                      {r.result}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        )}
       </div>
     </div>
   )
